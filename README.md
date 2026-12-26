@@ -20,7 +20,7 @@ Frequency records
 
 Severity records
 
-5
+6
 
 2
 
