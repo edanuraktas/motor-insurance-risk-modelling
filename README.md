@@ -61,8 +61,7 @@ Two count models were fitted using exposure as an offset and compared with a sim
 | Poisson GLM | 44,146.02 |
 | Negative Binomial GLM | 44,144.62 |
 
-Both GLM models reduced test deviance relative to the baseline. The Poisson model reduced test deviance by approximately 3.2%.
-
+Both GLM models reduced test deviance by approximately 3.2% relative to the baseline.
 **Portfolio-level calibration**
 
 | Measure | Claims per policy |
@@ -128,7 +127,7 @@ Illustrative capped pure premiums were calculated under two policy limits using 
 
 Pure premium is calculated as:
 
-**Pure Premium = Claim Frequency × Capped Claim Severity**
+`Pure Premium = Claim Frequency × Capped Claim Severity`
 
 | Policy limit | Training capped severity | Predicted pure premium |
 |---:|---:|---:|
@@ -157,7 +156,7 @@ These estimates are exploratory and depend on the modelling assumptions, selecte
 
    `00_setup.R` → `01_audit.R` → `02_frequency.R` → `03_severity.R` → `04_extreme_value.R` → `05_pure_premium.R`
 
-The setup script defines the common train-test split and its random seed. Run it before the remaining scripts to reproduce the same split.
+The setup script defines the common policy-level train-test split and sets the random seed to 2026. Run it before the remaining scripts to reproduce the same split.
 
 Model outputs are saved in `outputs/tables/`, and figures are saved in `outputs/figures/`.
 
