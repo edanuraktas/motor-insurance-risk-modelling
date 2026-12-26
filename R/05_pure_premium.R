@@ -27,6 +27,12 @@ gpd_model <- ismev::gpd.fit(
 
 sigma <- gpd_model$mle[1]
 xi <- gpd_model$mle[2]
+stopifnot(
+  sigma > 0,
+  is.finite(sigma),
+  is.finite(xi),
+  any(sev_train$ClaimAmount > threshold)
+)
 
 # 3. EMPIRICAL BODY AND TAIL PROBABILITY
 body_mean <- mean(

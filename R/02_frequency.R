@@ -130,7 +130,7 @@ write.csv(
   here("outputs", "tables", "frequency_model_comparison.csv"),
   row.names = FALSE
 )
-print(frequency_results)
+
 # ==========================================
 # 8. PORTFOLIO-LEVEL CALIBRATION
 # ==========================================
