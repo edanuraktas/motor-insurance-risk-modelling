@@ -1,105 +1,96 @@
+
 # ==========================================
 # 01 - DATA AUDIT
 # Motor Insurance Risk Modelling
 # ==========================================
 
-# 1. Load required packages
-
 library(dplyr)
 library(ggplot2)
+library(here)
+library(readr)
 
-# 2. Project information
+# 1. PROJECT INFORMATION
 
 project_name <- "Motor Insurance Risk Modelling"
-
 print(project_name)
-# 3. Load raw data
 
-freq <- readr::read_csv(
-  here::here("data", "raw", "freMTPL2freq.csv"),
+# 2. LOAD RAW DATA
+
+freq <- read_csv(
+  here("data", "raw", "freMTPL2freq.csv"),
   show_col_types = FALSE
 )
 
-sev <- readr::read_csv(
-  here::here("data", "raw", "freMTPL2sev.csv"),
+sev <- read_csv(
+  here("data", "raw", "freMTPL2sev.csv"),
   show_col_types = FALSE
 )
 
-# 4. Check dataset dimensions
+# 3. DATASET DIMENSIONS
 
-dim(freq)
-dim(sev)
-# 5. Data quality checks
+cat("Frequency dimensions:", dim(freq), "\n")
+cat("Severity dimensions:", dim(sev), "\n")
 
-# Missing values
-colSums(is.na(freq))
-colSums(is.na(sev))
+# 4. MISSING VALUES AND DUPLICATES
 
-# Duplicate rows
-sum(duplicated(freq))
-sum(duplicated(sev))
+cat("Missing values in frequency data:\n")
+print(colSums(is.na(freq)))
 
-# Unique policy IDs
-length(unique(freq$IDpol))
-length(unique(sev$IDpol))
-# 6. Inspect duplicated severity records
+cat("Missing values in severity data:\n")
+print(colSums(is.na(sev)))
+
+cat("Duplicate frequency rows:", sum(duplicated(freq)), "\n")
+cat("Duplicate severity rows:", sum(duplicated(sev)), "\n")
+
+cat("Unique frequency policies:", n_distinct(freq$IDpol), "\n")
+cat("Unique severity policies:", n_distinct(sev$IDpol), "\n")
+
+# 5. DUPLICATED SEVERITY RECORDS
 
 duplicated_sev <- sev[
   duplicated(sev) |
     duplicated(sev, fromLast = TRUE),
 ]
 
-head(duplicated_sev, 10)
+cat("Duplicated severity records:\n")
+print(head(duplicated_sev, 10))
 
-# Number of unique severity records
-nrow(unique(sev))
+cat("Unique severity records:", nrow(unique(sev)), "\n")
 
-# Total claim amount in duplicated records
-sum(sev$ClaimAmount[duplicated(sev)])
+cat(
+  "Claim amount in repeated rows:",
+  sum(sev$ClaimAmount[duplicated(sev)]),
+  "\n"
+)
 
-nrow(unique(sev))
+cat(
+  "Records with claim amount 1204:",
+  sum(sev$ClaimAmount == 1204),
+  "\n"
+)
 
-sum(sev$ClaimAmount[duplicated(sev)])
+cat(
+  "Percentage of records with claim amount 1204:",
+  sum(sev$ClaimAmount == 1204) / nrow(sev) * 100,
+  "\n"
+)
 
-head(sev[duplicated(sev) | duplicated(sev, fromLast = TRUE), ], 10)
-
-sum(sev$ClaimAmount == 1204)
-
-sum(sev$ClaimAmount == 1204) / nrow(sev) * 100
-
-sum(duplicated(sev) & sev$ClaimAmount == 1204)
-
-library(dplyr)
+cat(
+  "Repeated rows with claim amount 1204:",
+  sum(duplicated(sev) & sev$ClaimAmount == 1204),
+  "\n"
+)
 
 sev %>%
   filter(ClaimAmount == 1204) %>%
   summarise(
-    Kayit_Sayisi = n(),
-    Benzersiz_Police = n_distinct(IDpol),
-    Tekrarli_Police = sum(duplicated(IDpol))
-  )
-# 7. Match frequency and severity datasets
+    Record_Count = n(),
+    Unique_Policies = n_distinct(IDpol),
+    Repeated_Policies = sum(duplicated(IDpol))
+  ) %>%
+  print()
 
-matched_sev <- sev %>%
-  inner_join(freq, by = "IDpol")
-
-# Matching summary
-cat("Severity records:", nrow(sev), "\n")
-cat("Matched records:", nrow(matched_sev), "\n")
-cat("Unmatched records:", nrow(sev) - nrow(matched_sev), "\n")
-
-cat(
-  "Unique matched policies:",
-  n_distinct(matched_sev$IDpol),
-  "\n"
-)
-
-sev %>%
-  count(IDpol, name = "Hasar_Kaydi") %>%
-  count(Hasar_Kaydi, name = "Police_Sayisi") %>%
-  arrange(Hasar_Kaydi)
-
-# 7. Match frequency and severity datasets
+# 6. MATCH FREQUENCY AND SEVERITY DATA
 
 matched_sev <- sev %>%
   inner_join(freq, by = "IDpol")
@@ -113,7 +104,20 @@ cat(
   n_distinct(matched_sev$IDpol),
   "\n"
 )
-# 8. Create audit summary
+
+cat(
+  "Positive-claim policies:",
+  sum(freq$ClaimNb > 0),
+  "\n"
+)
+
+cat(
+  "Positive-claim policies without severity records:",
+  sum(freq$ClaimNb > 0 & !freq$IDpol %in% sev$IDpol),
+  "\n"
+)
+
+# 7. AUDIT SUMMARY
 
 audit_summary <- data.frame(
   Metric = c(
@@ -142,10 +146,11 @@ print(audit_summary)
 
 write.csv(
   audit_summary,
-  here::here("outputs", "tables", "audit_summary.csv"),
+  here("outputs", "tables", "audit_summary.csv"),
   row.names = FALSE
 )
-# 9. Severity distribution
+
+# 8. SEVERITY DISTRIBUTION
 
 severity_plot <- ggplot(
   sev,
@@ -166,8 +171,37 @@ severity_plot <- ggplot(
 print(severity_plot)
 
 ggsave(
-  here::here("outputs", "figures", "severity_distribution.png"),
+  here("outputs", "figures", "severity_distribution.png"),
   plot = severity_plot,
+  width = 10,
+  height = 6,
+  dpi = 300
+)
+
+# 9. SEVERITY DISTRIBUTION - LOG SCALE
+
+severity_log_plot <- ggplot(
+  sev,
+  aes(x = ClaimAmount)
+) +
+  geom_histogram(
+    bins = 60,
+    fill = "darkorange",
+    color = "white"
+  ) +
+  scale_x_log10() +
+  labs(
+    title = "Claim Amount Distribution (Log Scale)",
+    x = "Claim Amount (Log Scale)",
+    y = "Number of Claims"
+  ) +
+  theme_minimal()
+
+print(severity_log_plot)
+
+ggsave(
+  here("outputs", "figures", "severity_distribution_log.png"),
+  plot = severity_log_plot,
   width = 10,
   height = 6,
   dpi = 300
