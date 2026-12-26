@@ -1,79 +1,51 @@
-# Motor Insurance Risk Modelling
-# 04_extreme_value.R
-
-# Analysis code and documented results will be added here.
-
 # ==========================================
 # 04 - EXTREME VALUE ANALYSIS
+# Motor Insurance Risk Modelling
 # ==========================================
 
 library(dplyr)
 library(here)
 library(ismev)
 
-freq <- readr::read_csv(
-  here("data", "raw", "freMTPL2freq.csv"),
-  show_col_types = FALSE
+source(here("R", "00_setup.R"))
+
+# 1. THRESHOLD SENSITIVITY
+thresholds <- c(7500, 10000, 15000, 20000)
+
+gpd_sensitivity <- bind_rows(
+  lapply(thresholds, function(u) {
+
+    model <- ismev::gpd.fit(
+      sev_train$ClaimAmount,
+      threshold = u,
+      show = FALSE
+    )
+
+    sigma <- model$mle[1]
+    xi <- model$mle[2]
+
+    sigma_se <- model$se[1]
+    xi_se <- model$se[2]
+
+    data.frame(
+      Threshold = u,
+      Exceedances = model$nexc,
+      Sigma = sigma,
+      Sigma_SE = sigma_se,
+      Xi = xi,
+      Xi_SE = xi_se,
+      Xi_CI_Lower = xi - 1.96 * xi_se,
+      Xi_CI_Upper = xi + 1.96 * xi_se,
+      Convergence = model$conv
+    )
+  })
 )
 
-sev <- readr::read_csv(
-  here("data", "raw", "freMTPL2sev.csv"),
-  show_col_types = FALSE
-)
+print(gpd_sensitivity)
 
-# Match datasets
-sev_model_data <- inner_join(sev, freq, by = "IDpol")
-
-# Same policy-level split as severity model
-set.seed(2026)
-policy_ids <- unique(sev_model_data$IDpol)
-
-train_ids <- sample(
-  policy_ids,
-  size = floor(0.8 * length(policy_ids))
-)
-
-sev_train <- filter(sev_model_data, IDpol %in% train_ids)
-sev_test  <- filter(sev_model_data, !IDpol %in% train_ids)
-
-# GPD threshold
-threshold <- 10000
-
-gpd_model <- ismev::gpd.fit(
-  sev_train$ClaimAmount,
-  threshold = threshold,
-  show = FALSE
-)
-
-# Extract parameters
-sigma <- gpd_model$mle[1]
-xi <- gpd_model$mle[2]
-
-# Test exceedances
-test_excess <- sev_test$ClaimAmount[
-  sev_test$ClaimAmount > threshold
-]
-
-# Conditional GPD quantiles
-probabilities <- c(0.50, 0.90, 0.95, 0.99)
-
-gpd_quantiles <- threshold +
-  sigma / xi * ((1 - probabilities)^(-xi) - 1)
-
-gpd_results <- data.frame(
-  Threshold = threshold,
-  Training_Exceedances = sum(sev_train$ClaimAmount > threshold),
-  Test_Exceedances = length(test_excess),
-  Scale = sigma,
-  Shape = xi,
-  Probability = probabilities,
-  GPD_Quantile = gpd_quantiles
-)
-
-print(gpd_results)
-
+# 2. SAVE RESULTS
 write.csv(
-  gpd_results,
-  here("outputs", "tables", "gpd_results.csv"),
+  gpd_sensitivity,
+  here("outputs", "tables", "gpd_threshold_sensitivity.csv"),
   row.names = FALSE
 )

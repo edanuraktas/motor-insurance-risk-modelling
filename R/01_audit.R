@@ -172,3 +172,31 @@ ggsave(
   height = 6,
   dpi = 300
 )
+# 10. Severity distribution - log scale
+
+severity_log_plot <- ggplot(
+  sev,
+  aes(x = ClaimAmount)
+) +
+  geom_histogram(
+    bins = 60,
+    fill = "darkorange",
+    color = "white"
+  ) +
+  scale_x_log10() +
+  labs(
+    title = "Claim Amount Distribution (Log Scale)",
+    x = "Claim Amount (Log Scale)",
+    y = "Number of Claims"
+  ) +
+  theme_minimal()
+
+print(severity_log_plot)
+
+ggsave(
+  here::here("outputs", "figures", "severity_distribution_log.png"),
+  plot = severity_log_plot,
+  width = 10,
+  height = 6,
+  dpi = 300
+)

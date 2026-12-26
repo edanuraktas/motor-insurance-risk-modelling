@@ -1,57 +1,22 @@
-# Motor Insurance Risk Modelling
-# 05_pure_premium.R
-
-# Analysis code and documented results will be added here.
-
 # ==========================================
-# 05 - PURE PREMIUM ESTIMATION
+# 05 - PURE PREMIUM ESTIMATION & VALIDATION
+# Motor Insurance Risk Modelling
 # ==========================================
 
 library(dplyr)
 library(here)
 library(ismev)
 
-# Load data
-freq <- readr::read_csv(
-  here("data", "raw", "freMTPL2freq.csv"),
-  show_col_types = FALSE
-)
+source(here("R", "00_setup.R"))
 
-sev <- readr::read_csv(
-  here("data", "raw", "freMTPL2sev.csv"),
-  show_col_types = FALSE
-)
-
-# Frequency training sample
-set.seed(2026)
-
-freq_index <- sample(
-  seq_len(nrow(freq)),
-  size = floor(0.8 * nrow(freq))
-)
-
-freq_train <- freq[freq_index, ]
-
-# Portfolio frequency
+# 1. PORTFOLIO FREQUENCY
 portfolio_frequency <- sum(freq_train$ClaimNb) /
   sum(freq_train$Exposure)
 
-# Matched severity data
-sev_data <- inner_join(sev, freq, by = "IDpol")
+test_frequency <- sum(freq_test$ClaimNb) /
+  sum(freq_test$Exposure)
 
-# Policy-level severity split
-set.seed(2026)
-
-policy_ids <- unique(sev_data$IDpol)
-
-train_ids <- sample(
-  policy_ids,
-  size = floor(0.8 * length(policy_ids))
-)
-
-sev_train <- filter(sev_data, IDpol %in% train_ids)
-
-# GPD model
+# 2. GPD MODEL
 threshold <- 10000
 
 gpd_model <- ismev::gpd.fit(
@@ -63,43 +28,75 @@ gpd_model <- ismev::gpd.fit(
 sigma <- gpd_model$mle[1]
 xi <- gpd_model$mle[2]
 
-# Empirical body and tail probability
-body_mean <- mean(pmin(sev_train$ClaimAmount, threshold))
-tail_probability <- mean(sev_train$ClaimAmount > threshold)
+# 3. EMPIRICAL BODY AND TAIL PROBABILITY
+body_mean <- mean(
+  pmin(sev_train$ClaimAmount, threshold)
+)
 
-# Expected capped GPD excess
+tail_probability <- mean(
+  sev_train$ClaimAmount > threshold
+)
+
+# 4. CAPPED GPD EXPECTED EXCESS
 gpd_capped_excess <- function(limit, u, sigma, xi) {
+
   d <- limit - u
-  
-  if (d <= 0) return(0)
-  
+
+  if (d <= 0) {
+    return(0)
+  }
+
+  if (abs(xi) < 1e-8) {
+    return(sigma * (1 - exp(-d / sigma)))
+  }
+
   z <- 1 + xi * d / sigma
-  
+
+  if (z <= 0) {
+    stop("Invalid GPD parameter combination.")
+  }
+
   if (abs(xi - 1) < 1e-8) {
     return(sigma * log(z))
   }
-  
+
   sigma / (1 - xi) *
     (1 - z^((xi - 1) / xi))
 }
 
-# Calculate capped pure premiums
+# 5. PURE PREMIUM AND TEST VALIDATION
 limits <- c(50000, 100000)
 
 results <- lapply(limits, function(limit) {
-  
+
   tail_mean <- tail_probability *
-    gpd_capped_excess(limit, threshold, sigma, xi)
-  
+    gpd_capped_excess(
+      limit,
+      threshold,
+      sigma,
+      xi
+    )
+
   capped_severity <- body_mean + tail_mean
-  
+
+  test_capped_severity <- mean(
+    pmin(sev_test$ClaimAmount, limit)
+  )
+
+  predicted_pure_premium <-
+    portfolio_frequency * capped_severity
+
+  test_empirical_pure_premium <-
+    test_frequency * test_capped_severity
+
   data.frame(
     Limit = limit,
-    Portfolio_Frequency = portfolio_frequency,
-    Body_Mean = body_mean,
-    Tail_Contribution = tail_mean,
-    Capped_Severity = capped_severity,
-    Pure_Premium = portfolio_frequency * capped_severity
+    Training_Frequency = portfolio_frequency,
+    Test_Frequency = test_frequency,
+    Training_Capped_Severity = capped_severity,
+    Test_Capped_Severity = test_capped_severity,
+    Predicted_Pure_Premium = predicted_pure_premium,
+    Test_Empirical_Pure_Premium = test_empirical_pure_premium
   )
 })
 
@@ -107,6 +104,7 @@ pure_premium_results <- bind_rows(results)
 
 print(pure_premium_results)
 
+# 6. SAVE RESULTS
 write.csv(
   pure_premium_results,
   here("outputs", "tables", "pure_premium_results.csv"),

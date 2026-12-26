@@ -1,42 +1,27 @@
-# Motor Insurance Risk Modelling
-# 03_severity.R
-
-# Analysis code and documented results will be added here.
-
 # ==========================================
 # 03 - SEVERITY MODELLING
+# Motor Insurance Risk Modelling
 # ==========================================
 
 library(dplyr)
 library(here)
 
-freq <- readr::read_csv(
-  here("data", "raw", "freMTPL2freq.csv"),
-  show_col_types = FALSE
+source(here("R", "00_setup.R"))
+
+stopifnot(
+  all(sev_train$ClaimAmount > 0),
+  all(sev_test$ClaimAmount > 0)
 )
 
-sev <- readr::read_csv(
-  here("data", "raw", "freMTPL2sev.csv"),
-  show_col_types = FALSE
+# 1. BASELINE MODEL
+baseline_severity <- mean(sev_train$ClaimAmount)
+
+pred_baseline <- rep(
+  baseline_severity,
+  nrow(sev_test)
 )
 
-# Match severity and frequency data
-sev_model_data <- inner_join(sev, freq, by = "IDpol")
-
-# Policy-level train-test split
-set.seed(2026)
-
-policy_ids <- unique(sev_model_data$IDpol)
-
-train_ids <- sample(
-  policy_ids,
-  size = floor(0.8 * length(policy_ids))
-)
-
-sev_train <- filter(sev_model_data, IDpol %in% train_ids)
-sev_test  <- filter(sev_model_data, !IDpol %in% train_ids)
-
-# Gamma model
+# 2. GAMMA GLM
 severity_gamma <- glm(
   ClaimAmount ~ VehPower + VehAge + DrivAge +
     BonusMalus + VehBrand + VehGas + Area +
@@ -45,27 +30,152 @@ severity_gamma <- glm(
   data = sev_train
 )
 
-# Test predictions
+# 3. TEST PREDICTIONS
 pred_gamma <- predict(
   severity_gamma,
   newdata = sev_test,
   type = "response"
 )
 
-# Evaluation
-severity_results <- data.frame(
-  Model = "Gamma",
-  MAE = mean(abs(sev_test$ClaimAmount - pred_gamma)),
-  RMSE = sqrt(mean((sev_test$ClaimAmount - pred_gamma)^2)),
-  Actual_Mean = mean(sev_test$ClaimAmount),
-  Predicted_Mean = mean(pred_gamma),
-  AIC = AIC(severity_gamma)
+# 4. MODEL EVALUATION
+predictions <- list(
+  Baseline = pred_baseline,
+  Gamma = pred_gamma,
+  Lognormal = pred_lognormal
+)
+
+severity_results <- bind_rows(
+  lapply(names(predictions), function(model_name) {
+
+    prediction <- predictions[[model_name]]
+
+    data.frame(
+      Model = model_name,
+      MAE = mean(abs(sev_test$ClaimAmount - prediction)),
+      RMSE = sqrt(mean((sev_test$ClaimAmount - prediction)^2)),
+      Actual_Mean = mean(sev_test$ClaimAmount),
+      Predicted_Mean = mean(prediction),
+      AIC = if (model_name == "Gamma") {
+        AIC(severity_gamma)
+      } else if (model_name == "Lognormal") {
+        AIC(severity_lognormal)
+      } else {
+        NA_real_
+      }
+    )
+  })
 )
 
 print(severity_results)
 
+# 5. SAVE RESULTS
 write.csv(
   severity_results,
   here("outputs", "tables", "severity_model_results.csv"),
   row.names = FALSE
+)
+# ==========================================
+# 6. SEVERITY CALIBRATION
+# ==========================================
+
+severity_calibration <- data.frame(
+
+  Metric = c(
+    "Mean",
+    "Median",
+    "90th Percentile",
+    "95th Percentile",
+    "99th Percentile"
+  ),
+
+  Actual = c(
+    mean(sev_test$ClaimAmount),
+    median(sev_test$ClaimAmount),
+    quantile(sev_test$ClaimAmount, 0.90),
+    quantile(sev_test$ClaimAmount, 0.95),
+    quantile(sev_test$ClaimAmount, 0.99)
+  ),
+
+  Predicted = c(
+    mean(pred_gamma),
+    median(pred_gamma),
+    quantile(pred_gamma, 0.90),
+    quantile(pred_gamma, 0.95),
+    quantile(pred_gamma, 0.99)
+  )
+)
+
+print(severity_calibration)
+
+write.csv(
+  severity_calibration,
+  here("outputs", "tables", "severity_calibration.csv"),
+  row.names = FALSE
+)
+# 6. GROUPED SEVERITY CALIBRATION
+
+calibration_data <- data.frame(
+  Actual = sev_test$ClaimAmount,
+  Predicted = pred_gamma
+)
+
+calibration_data$Decile <- dplyr::ntile(
+  calibration_data$Predicted, 10
+)
+
+severity_group_calibration <- calibration_data %>%
+  group_by(Decile) %>%
+  summarise(
+    Claim_Count = n(),
+    Actual_Mean = mean(Actual),
+    Predicted_Mean = mean(Predicted),
+    .groups = "drop"
+  )
+
+print(severity_group_calibration)
+
+write.csv(
+  severity_group_calibration,
+  here("outputs", "tables", "severity_group_calibration.csv"),
+  row.names = FALSE
+)
+# 6. GROUPED SEVERITY CALIBRATION
+
+calibration_data <- data.frame(
+  Actual = sev_test$ClaimAmount,
+  Predicted = pred_gamma
+)
+
+calibration_data$Decile <- dplyr::ntile(
+  calibration_data$Predicted, 10
+)
+
+severity_group_calibration <- calibration_data %>%
+  group_by(Decile) %>%
+  summarise(
+    Claim_Count = n(),
+    Actual_Mean = mean(Actual),
+    Predicted_Mean = mean(Predicted),
+    .groups = "drop"
+  )
+
+print(severity_group_calibration)
+
+write.csv(
+  severity_group_calibration,
+  here("outputs", "tables", "severity_group_calibration.csv"),
+  row.names = FALSE
+)
+severity_lognormal <- lm(
+  log(ClaimAmount) ~ VehPower + VehAge + DrivAge +
+    BonusMalus + VehBrand + VehGas + Area +
+    Density + Region,
+  data = sev_train
+)
+
+pred_lognormal <- exp(
+  predict(
+    severity_lognormal,
+    newdata = sev_test
+  )
 )
